@@ -60,6 +60,7 @@ label.check input{width:20px;height:20px}
 .view[hidden]{display:none!important}
 /* install hint */
 .hint{background:var(--print-soft);border:1px solid var(--print);border-radius:12px;padding:12px 14px;font-size:14px;display:flex;gap:10px;align-items:flex-start}
+.hint[hidden]{display:none}
 .hint b{color:var(--print)}
 .hint .x{margin-left:auto;flex:none}
 /* paper */
@@ -102,6 +103,12 @@ label.check input{width:20px;height:20px}
 .say svg{width:14px;height:14px;flex:none}
 .say.on{background:var(--print);color:var(--sheet)}
 .say.icon span{display:none}
+.ex{display:block;margin-top:6px;padding-top:6px;border-top:1px dashed currentColor;border-color:color-mix(in srgb,currentColor 25%,transparent)}
+.ex .en{font-style:italic}
+.ex .say{margin-left:6px;padding:4px 8px;min-height:28px}
+.wi .ex{border-top:0;margin-top:4px;padding-top:0;font-size:14px;color:var(--muted)}
+.wi .ex .en{color:var(--ink)}
+.opt .say{margin-left:auto;flex:none}
 /* word list */
 .search{font:inherit;font-size:17px;width:100%;padding:12px 14px;border:1.5px solid var(--line);border-radius:10px;background:var(--sheet);color:var(--ink)}
 .letters{display:flex;flex-wrap:wrap;gap:4px}
@@ -131,7 +138,7 @@ label.check input{width:20px;height:20px}
 <div class="wrap">
   <header>
     <h1>單字王 2000</h1>
-    <p class="sub">國中單字王 2000（114 年版）・1979 字・可離線使用</p>
+    <p class="sub">國中單字王 2000（114 年版）・1979 字・附例句・可離線使用</p>
   </header>
 
   <div class="hint" id="installHint" hidden>
@@ -214,13 +221,19 @@ const PKEY="vocab2000-progress-v1",PREFKEY="vocab2000-prefs-v1";
 
 /* ---------- 單字資料 ---------- */
 const GROUPS=[["A–B","ab"],["C","c"],["D–E","de"],["F–G","fg"],["H–L","hijkl"],["M–O","mno"],["P–R","pqr"],["S","s"],["T–V","tuv"],["W–Z","wxyz"]];
-const W=WORDS.map(([n,w,pos,zh])=>{const g=GROUPS.findIndex(([,l])=>l.includes(w[0].toLowerCase()));return{n,w,pos,zh,g}});
+const W=WORDS.map(([n,w,pos,zh,exEn,exZh])=>{const g=GROUPS.findIndex(([,l])=>l.includes(w[0].toLowerCase()));return{n,w,pos,zh,g,exEn,exZh}});
 const BYN=new Map(W.map(x=>[x.n,x]));
 const P0=p=>p.startsWith("代名詞")?"代名詞":p.startsWith("副詞")?"副詞":p;
 const senses=z=>{const s=new Set(z.split(/[；;]/).map(x=>x.trim()));z.replace(/（[^）]*）|[的在…；;()]/g,"").split("").forEach(c=>s.add(c));return s};
 W.forEach(x=>{x.sen=senses(x.zh);x.p0=P0(x.pos)});
 const BYPOS={};W.forEach(x=>(BYPOS[x.p0]=BYPOS[x.p0]||[]).push(x));
 const sameWord={};W.forEach(x=>{const k=x.w.toLowerCase();(sameWord[k]=sameWord[k]||new Set()).add(x.zh)});
+function distractorsEn(x){
+  const ok=y=>y.w.toLowerCase()!==x.w.toLowerCase()&&!sameWord[x.w.toLowerCase()].has(y.zh)&&![...y.sen].some(c=>x.sen.has(c));
+  let pool=[...new Set(BYPOS[x.p0].filter(ok).map(y=>y.w))];
+  if(pool.length<3)pool=[...new Set(W.filter(ok).map(y=>y.w))];
+  return shuffle(pool).slice(0,3);
+}
 function distractors(x){
   const bad=sameWord[x.w.toLowerCase()];
   const ok=y=>y.zh!==x.zh&&!bad.has(y.zh)&&![...y.sen].some(c=>x.sen.has(c));
@@ -235,7 +248,8 @@ const answers=w=>w.includes(" ")?[w,w.replace(/ /g,"")]:[w];
 
 /* ---------- 紀錄 ---------- */
 let P=Object.assign({wrong:{},hist:[],stat:{}},lsGet(PKEY)||{});
-let prefs=Object.assign({offGrp:[],types:["fill","mc"],n:20},lsGet(PREFKEY)||{});
+let prefs=Object.assign({offGrp:[],types:["fill","mcE","mc"],n:20},lsGet(PREFKEY)||{});
+if(!prefs.v){if(!prefs.types.includes("mcE"))prefs.types=[...prefs.types,"mcE"];prefs.v=2}
 const saveP=()=>lsSet(PKEY,P);
 const savePrefs=()=>lsSet(PREFKEY,prefs);
 const qkey=(x,t)=>x.n+":"+t;   // 錯題本 key：單字編號:題型
@@ -259,7 +273,9 @@ function say(text,btn){
 }
 const SPK=`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg>`;
 const sayHTML=(n,cls="")=>TTS?`<button type="button" class="say ${cls}" data-say="${n}" aria-label="發音">${SPK}<span>發音</span></button>`:"";
-document.addEventListener("click",e=>{const b=e.target.closest(".say");if(!b)return;e.preventDefault();const x=BYN.get(+b.dataset.say);if(x)say(x.w,b)});
+document.addEventListener("click",e=>{const b=e.target.closest(".say");if(!b)return;e.preventDefault();e.stopPropagation();if(b.dataset.w){say(b.dataset.w,b);return}const x=BYN.get(+b.dataset.say);if(x)say(x.w,b)});
+const exHTML=x=>x.exEn?`<span class="ex">例句：<span class="en">${esc(x.exEn)}</span>${TTS?`<button type="button" class="say icon" data-w="${esc(x.exEn)}" aria-label="唸出例句">${SPK}<span>發音</span></button>`:""}<br>${esc(x.exZh)}</span>`:"";
+const sayWHTML=w=>TTS?`<button type="button" class="say icon" data-w="${esc(w)}" aria-label="唸出 ${esc(w)}">${SPK}<span>發音</span></button>`:"";
 $("ttsTest").onclick=e=>say("Hello, how are you?",e.currentTarget);
 
 /* ---------- 分頁 ---------- */
@@ -272,7 +288,10 @@ function showTab(t){
 TABS.forEach(k=>$("t-"+k).onclick=()=>showTab(k));
 
 /* ---------- 出題設定 ---------- */
-const TYPES=[["fill","中翻英（拼字）"],["mc","英翻中（選擇）"]];
+const TYPES=[["fill","中翻英（拼字）"],["mcE","中翻英（選擇）"],["mc","英翻中（選擇）"]];
+const TORD={fill:0,mcE:1,mc:2};
+const isMC=t=>t==="mc"||t==="mcE";
+const rightOpt=c=>c.t==="mcE"?c.x.w:c.x.zh;
 const toggle=(a,v)=>a.includes(v)?a.filter(x=>x!==v):[...a,v];
 function poolList(){
   const out=[];const wo=$("wrongOnly").checked;
@@ -299,9 +318,27 @@ document.querySelector("#v-quiz .panel").addEventListener("click",e=>{
 $("wrongOnly").onchange=renderSetup;
 
 /* ---------- 組卷與批改 ---------- */
+const WEIGHT={fill:0.2,mcE:0.4,mc:0.4};   // 三種題型都勾選時：拼字 20%、中翻英選擇 40%、英翻中選擇 40%
+function pickMix(pool,n){
+  const by={};pool.forEach(q=>(by[q.t]=by[q.t]||[]).push(q));
+  const ts=Object.keys(by);if(!ts.length)return[];
+  const sum=ts.reduce((a,t)=>a+WEIGHT[t],0);
+  // 依比例分配題數（最大餘數法）
+  const raw=ts.map(t=>({t,v:n*WEIGHT[t]/sum}));
+  raw.forEach(r=>r.k=Math.floor(r.v));
+  let left=n-raw.reduce((a,r)=>a+r.k,0);
+  raw.slice().sort((a,b)=>(b.v-b.k)-(a.v-a.k)).forEach(r=>{if(left>0){r.k++;left--}});
+  const used=new Set(),out=[];
+  const take=(t,k)=>{let got=0;for(const q of shuffle(by[t])){if(got>=k)break;if(used.has(q.x.n)||out.includes(q))continue;out.push(q);used.add(q.x.n);got++}
+    if(got<k)for(const q of shuffle(by[t])){if(got>=k)break;if(out.includes(q))continue;out.push(q);got++}return got};
+  let short=0;raw.forEach(r=>{short+=r.k-take(r.t,r.k)});
+  // 某題型題目不夠時，用其他題型補足
+  if(short>0){const rest=shuffle(pool.filter(q=>!out.includes(q)));out.push(...rest.slice(0,short))}
+  return out;
+}
 let cur=[],res=[];
 function gen(quiet){
-  cur=shuffle(poolList()).slice(0,prefs.n).sort((a,b)=>a.x.n-b.x.n||(a.t==="fill"?-1:1)).map(q=>q.t==="mc"?{...q,o:shuffle([q.x.zh,...distractors(q.x)])}:q);
+  cur=pickMix(poolList(),prefs.n).sort((a,b)=>a.x.n-b.x.n||TORD[a.t]-TORD[b.t]).map(q=>q.t==="mc"?{...q,o:shuffle([q.x.zh,...distractors(q.x)])}:q.t==="mcE"?{...q,o:shuffle([q.x.w,...distractorsEn(q.x)])}:q);
   res=[];renderPaper();
   if(!quiet&&cur.length)$("paper").scrollIntoView({block:"start",behavior:matchMedia("(prefers-reduced-motion:reduce)").matches?"auto":"smooth"});
 }
@@ -313,10 +350,11 @@ function renderPaper(){
   pp.innerHTML=`<div class="phead"><div><h2>刷題卷</h2><div class="meta">${d.getFullYear()}/${d.getMonth()+1}/${d.getDate()}・共 ${cur.length} 題</div></div><div id="scoreBox"></div></div>`+
   cur.map((c,k)=>{const x=c.x;
     const stem=c.t==="fill"
-      ?`<span class="note">中翻英</span><br>${esc(x.zh)}<span class="pos">${esc(x.pos)}</span><span class="hintw">${esc(hint(x.w))}</span>`
-      :`<span class="note">英翻中</span><br><span class="word">${esc(x.w)}</span><span class="pos">${esc(x.pos)}</span>${sayHTML(x.n)}`;
-    const ans=c.t==="mc"
-      ?`<div class="opts">${c.o.map((o,j)=>`<label class="opt" id="o${k}_${j}"><input type="radio" name="a${k}" value="${j}"><span class="bub">${"ABCD"[j]}</span><span>${esc(o)}</span></label>`).join("")}</div>`
+      ?`<span class="note">中翻英（拼字）</span><br>${esc(x.zh)}<span class="pos">${esc(x.pos)}</span>${sayHTML(x.n)}<span class="hintw">${esc(hint(x.w))}</span>`
+      :c.t==="mcE"?`<span class="note">中翻英（選擇）</span><br><span class="word">${esc(x.zh)}</span><span class="pos">${esc(x.pos)}</span>`
+      :`<span class="note">英翻中（選擇）</span><br><span class="word">${esc(x.w)}</span><span class="pos">${esc(x.pos)}</span>${sayHTML(x.n)}`;
+    const ans=isMC(c.t)
+      ?`<div class="opts">${c.o.map((o,j)=>`<label class="opt" id="o${k}_${j}"><input type="radio" name="a${k}" value="${j}"><span class="bub">${"ABCD"[j]}</span><span>${esc(o)}</span>${c.t==="mcE"?sayWHTML(o):""}</label>`).join("")}</div>`
       :`<div class="fillrow"><label class="sr" for="f${k}">第 ${k+1} 題答案</label><input class="fin" id="f${k}" type="text" placeholder="拼出英文" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="next"></div>`;
     return `<div class="q" id="q${k}"><div class="stem"><span class="num">${k+1}.</span><div class="txt">${stem}</div><span class="mark" id="m${k}"></span></div>${ans}<div id="e${k}" hidden></div></div>`}).join("")+
   `<div class="foot"><span class="note" id="left"></span><button class="btn" id="submit">交卷批改</button></div>`;
@@ -330,20 +368,20 @@ function pp_keys(){ // 填空按 Enter 跳下一格
 }
 function checked(){const m={};$("paper").querySelectorAll("input[type=radio]:checked").forEach(i=>m[i.name]=+i.value);return m}
 function updLeft(){if($("paper").classList.contains("done")||!$("left"))return;const m=checked();
-  $("left").textContent=`已作答 ${cur.filter((c,k)=>c.t==="mc"?("a"+k in m):$("f"+k).value.trim()!=="").length} / ${cur.length}`}
+  $("left").textContent=`已作答 ${cur.filter((c,k)=>isMC(c.t)?("a"+k in m):$("f"+k).value.trim()!=="").length} / ${cur.length}`}
 function stat(x,right){const k=x.g;P.stat[k]=Array.isArray(P.stat[k])?P.stat[k]:[0,0];P.stat[k][1]++;if(right)P.stat[k][0]++}
 function grade(){
   const m=checked();
   cur.forEach((c,k)=>{
     const x=c.x,e=$("e"+k);let right,blank;e.hidden=false;
-    if(c.t==="mc"){
-      const v=("a"+k in m)?m["a"+k]:-1,ci=c.o.indexOf(x.zh);right=v===ci;blank=v<0;
+    if(isMC(c.t)){
+      const v=("a"+k in m)?m["a"+k]:-1,ci=c.o.indexOf(rightOpt(c));right=v===ci;blank=v<0;
       $(`o${k}_${ci}`).classList.add("right");if(v>=0&&v!==ci)$(`o${k}_${v}`).classList.add("wrong");
-      e.innerHTML=esc((right?"答對了。":(blank?"未作答。":"答錯了。")+`正確答案是 (${"ABCD"[ci]})。`)+`${x.w}（${x.pos}）：${x.zh}`)+sayHTML(x.n);
+      e.innerHTML=esc((right?"答對了。":(blank?"未作答。":"答錯了。")+`正確答案是 (${"ABCD"[ci]})。`)+`${x.w}（${x.pos}）：${x.zh}`)+sayHTML(x.n)+exHTML(x);
     }else{
       const inp=$("f"+k),val=inp.value;blank=!val.trim();right=!blank&&answers(x.w).some(a=>N(a)===N(val));
       inp.classList.add(right?"ok":"bad");inp.readOnly=true;
-      e.innerHTML=esc((right?"答對了。":(blank?"未作答。":"答錯了。"))+`答案：${x.w}（${x.pos}）：${x.zh}`)+sayHTML(x.n)+(!right&&!blank?` <button class="link fix" data-k="${k}">我拼的也對，改判為對</button>`:"");
+      e.innerHTML=esc((right?"答對了。":(blank?"未作答。":"答錯了。"))+`答案：${x.w}（${x.pos}）：${x.zh}`)+sayHTML(x.n)+(!right&&!blank?` <button class="link fix" data-k="${k}">我拼的也對，改判為對</button>`:"")+exHTML(x);
     }
     res[k]=right;stat(x,right);
     const key=qkey(x,c.t);if(right)delete P.wrong[key];else P.wrong[key]=(P.wrong[key]||0)+1;
@@ -365,7 +403,7 @@ $("paper").addEventListener("click",ev=>{
   const b=ev.target.closest(".fix");if(!b)return;const k=+b.dataset.k,c=cur[k];if(res[k])return;
   res[k]=true;P.stat[c.x.g][0]++;delete P.wrong[qkey(c.x,c.t)];
   $("m"+k).textContent="○";$("m"+k).className="mark o";$("f"+k).classList.replace("bad","ok");
-  const e=$("e"+k);e.className="exp";b.remove();e.insertAdjacentText("beforeend"," 已改判為正確。");
+  const e=$("e"+k);e.className="exp";b.replaceWith(document.createTextNode(" 已改判為正確。"));
   if(P.hist[0])P.hist[0].ok++;showScore();saveP();renderSetup();
 });
 $("gen").onclick=()=>gen();
@@ -380,7 +418,7 @@ function renderList(){
   const q=$("q").value.trim().toLowerCase(),ws=wrongWordSet(),ow=$("onlyWrong").checked;
   const list=W.filter(x=>(!letter||x.w[0].toUpperCase()===letter)&&(!ow||ws.has(x.n))&&(!q||x.w.toLowerCase().includes(q)||x.zh.includes(q)));
   $("listInfo").textContent=`共 ${list.length} 個字`+(ws.size?`・錯題本裡有 ${ws.size} 個字`:"");
-  $("wl").innerHTML=list.length?list.slice(0,shown).map(x=>`<div class="wi"><span class="n">${x.n}</span><div><div class="w">${esc(x.w)}<span class="p">${esc(x.pos)}</span>${ws.has(x.n)?'<span class="star">錯題本</span>':""}</div><div class="z">${esc(x.zh)}</div></div>${sayHTML(x.n,"icon")}</div>`).join("")+(list.length>shown?`<div class="more"><button class="btn ghost" id="more">再顯示 ${Math.min(200,list.length-shown)} 個</button></div>`:""):`<div class="empty">找不到符合的單字。</div>`;
+  $("wl").innerHTML=list.length?list.slice(0,shown).map(x=>`<div class="wi"><span class="n">${x.n}</span><div><div class="w">${esc(x.w)}<span class="p">${esc(x.pos)}</span>${ws.has(x.n)?'<span class="star">錯題本</span>':""}</div><div class="z">${esc(x.zh)}</div>${exHTML(x)}</div>${sayHTML(x.n,"icon")}</div>`).join("")+(list.length>shown?`<div class="more"><button class="btn ghost" id="more">再顯示 ${Math.min(200,list.length-shown)} 個</button></div>`:""):`<div class="empty">找不到符合的單字。</div>`;
   const mb=$("more");if(mb)mb.onclick=()=>{shown+=200;renderList()};
 }
 
